@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enterprise AI Payback Model for Banking</title>
-<meta name="description" content="Bank-scale AI payback model: 10 driver groups, 62 sliders, monthly after-tax cash flow, NPV, IRR, payback, 5,000-run Monte Carlo and in-browser ML calibration on your own project data.">
+<meta name="description" content="Bank-scale AI payback model: 10 driver groups, 62 sliders, monthly after-tax cash flow, NPV, IRR, payback, 5-million-run Monte Carlo and in-browser ML calibration on your own project data.">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1e1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5a5d63,#9a9ea6);--line:light-dark(#d9dbdf,#2c2e33);--soft:light-dark(#f3f4f6,#26282c);--red:#e5483d;--amb:#f2a516;--grn:#3fa34d;--org:#ff4f00;--blu:#3b6fd8}
@@ -29,6 +29,7 @@ h1{font-size:20px;font-weight:700}h2{font-size:13px;font-weight:700;color:var(--
 .tl i{display:block;width:20px;height:20px;border-radius:50%;opacity:.15}.tl i.on{opacity:1}
 #word{font-size:28px;font-weight:700;line-height:1}
 #why{font-size:12px;color:var(--mute);margin-top:4px}
+#sim{position:relative;height:17px;margin-top:6px;background:var(--soft);border-radius:9px;overflow:hidden;font-size:11px}#sim i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--blu);opacity:.28;transition:width .15s}#sim span{position:relative;padding:0 8px;line-height:17px;color:var(--mute);white-space:nowrap}#sim.done i{background:var(--grn)}
 .kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .kpi div{background:var(--soft);border-radius:10px;padding:6px 8px}
 .kpi span{display:block;font-size:11px;color:var(--mute)}
@@ -42,7 +43,7 @@ svg text{font:11px Geist,system-ui,sans-serif;fill:var(--mute)}
 .bars .tr{height:12px;background:var(--soft);border-radius:6px;overflow:hidden}.bars .tr i{display:block;height:100%;border-radius:6px}
 .bars b{text-align:right}
 </style>
-<div class="top"><div><h1>Enterprise AI Payback Model</h1><p style="font-size:12px;color:var(--mute)">Banking and financial services · monthly after-tax cash flow · 5,000-run Monte Carlo · ML calibration</p></div>
+<div class="top"><div><h1>Enterprise AI Payback Model</h1><p style="font-size:12px;color:var(--mute)">Banking and financial services · monthly after-tax cash flow · 5-million-run Monte Carlo · ML calibration</p></div>
 <div class="r"><label for="preset" style="font-size:12px;color:var(--mute)">Preset</label><select id="preset"><option value="gsib">Global bank, JPMorgan-scale</option><option value="large">Large US bank, BofA/Citi-scale</option><option value="super" selected>Super-regional, PNC-scale</option><option value="regional">Regional bank</option><option value="pilot">Single AI program</option></select><button id="mlbtn">ML calibration</button></div></div>
 
 <style>
@@ -73,7 +74,7 @@ input[type=range]{width:100%;height:24px;accent-color:var(--org)}
 <div class="res">
 <div class="card vrow" aria-live="polite">
 <div class="tl" aria-hidden="true"><i id="L0" style="background:var(--red)"></i><i id="L1" style="background:var(--amb)"></i><i id="L2" style="background:var(--grn)"></i></div>
-<div><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><span id="word"></span><span id="pb" style="font-size:22px;font-weight:500"></span></div><p id="why"></p></div>
+<div><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><span id="word"></span><span id="pb" style="font-size:22px;font-weight:500"></span></div><p id="why"></p><div id="sim"><i id="simbar"></i><span id="simtx"></span></div></div>
 </div>
 <div class="kpi">
 <div><span>Payback P50 from start (P10–P90)</span><b id="k1"></b><em id="k1b"></em></div>
@@ -84,8 +85,8 @@ input[type=range]{width:100%;height:24px;accent-color:var(--org)}
 <div><span>Total cost of ownership</span><b id="k6"></b><em id="k6b"></em></div>
 </div>
 <div class="charts">
-<div class="card"><h2>Cumulative after-tax cash · P10 / P50 / P90 of 5,000 runs</h2><svg id="cum" style="width:100%;height:190px;display:block"></svg><div class="lg"><span><i style="background:var(--blu);opacity:.25"></i>P10–P90 range</span><span><i style="background:var(--blu)"></i>P50</span><span><i style="background:var(--org)"></i>Base-case payback</span></div></div>
-<div class="card"><h2>When does it pay back? Share of 5,000 runs</h2><svg id="hist" style="width:100%;height:110px;display:block"></svg></div>
+<div class="card"><h2>Cumulative after-tax cash · P10 / P50 / P90 band</h2><svg id="cum" style="width:100%;height:190px;display:block"></svg><div class="lg"><span><i style="background:var(--blu);opacity:.25"></i>P10–P90 range</span><span><i style="background:var(--blu)"></i>P50</span><span><i style="background:var(--org)"></i>Base-case payback</span></div></div>
+<div class="card"><h2>When does it pay back? Share of <span id="hn">5,000</span> runs</h2><svg id="hist" style="width:100%;height:110px;display:block"></svg></div>
 <div class="card bars"><h2>Annual run-rate at scale</h2><div id="bars"></div></div>
 <p style="font-size:11px;color:var(--mute)" id="note"></p>
 </div>
@@ -208,31 +209,75 @@ function run(p,b,f){
  return{cum,npv,pb,dpb,tb,tc,cfs,w1}}
 function irr(cfs){const f=x=>{let s=0;for(let i=0;i<cfs.length;i++)s+=cfs[i]/Math.pow(1+x,i+1);return s};let lo=-0.99,hi=1;if(f(lo)*f(hi)>0)return null;for(let i=0;i<80;i++){const md=(lo+hi)/2;f(lo)*f(md)<=0?hi=md:lo=md}return Math.pow(1+(lo+hi)/2,12)-1}
 const q=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(p*(s.length-1)))]};
+function fastSim(p,b,CAL,N,seed){
+ // returns exact-count stats for N runs: payback histogram (months 1..H, last=never), npv>0 count, sum npv, sum npv^2, from-go-live histogram
+ const H=p.hz*12,r=Math.pow(1+p.wacc/100,1/12)-1,t=p.tax/100,pk=p.peak/100,ph=Math.min(1,p.phase/100);
+ const disc=new Float64Array(H+1),dg=new Float64Array(H+1),inf=new Float64Array(H+1);
+ for(let m=0;m<=H;m++){disc[m]=Math.pow(1+r,-m);const y=Math.max(0,(m-1))/12;dg[m]=Math.pow(1-p.drift/100,y)*Math.pow(1+p.grow/100,y);inf[m]=Math.pow(1+p.infl/100,y)}
+ const Abase=(b.prod+b.dev+b.ops+b.revb+b.risk)/12,fr=b.fixedRun/12,tk=b.tok/12,capx=p.capx/100,depM=p.dep*12,sq=Math.sqrt(1-CAL.rho*CAL.rho);
+ const hist=new Float64Array(H+2),histL=new Float64Array(H+2);let pos=0,sum=0,sum2=0;
+ let s=seed|0;const rd=()=>{s=s+0x6D2B79F5|0;let x=Math.imul(s^s>>>15,1|s);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};
+ const gs=()=>{let u=0;while(u===0)u=rd();const v=rd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+ for(let i=0;i<N;i++){
+  const z1=gs(),z2=gs(),ok=rd()<p.ps/100;
+  const ovr=Math.max(-0.2,b.ovr+z1*b.csd),ben=Math.max(0,b.ben*(1+b.bsd*(-CAL.rho*z1+sq*z2))),slip=rd()*2*p.slip,rampF=0.75+rd()*0.5,succ=ok?1:CAL.failBen,runF=ok?1:CAL.failRun;
+  const bm=Math.max(1,Math.round(p.bm+slip)),w1=ph>0?Math.max(1,Math.round(bm/2)):bm,R=Math.max(1,p.ramp*rampF),C=b.build*(1+ovr);
+  const bS=C/bm,capM=C*capx/depM,expM=bS*(1-capx),A=Abase*ben*succ;
+  let c=0,npv=0,pb=0;
+  for(let m=1;m<=H;m++){
+   let a=0;let k=m-w1;if(k>0){const q=k<R?k/R:1;a+=ph*pk*q*q*(3-2*q)}k=m-bm;if(k>0){const q=k<R?k/R:1;a+=(1-ph)*pk*q*q*(3-2*q)}
+   let bn=0,rc=0;if(m>w1){const j=m-w1;bn=A*a*dg[j];rc=(fr*(m>bm?1:ph)+tk*a)*inf[j]*(j<=12?1:runF)}
+   const bs=m<=bm?bS:0,ex=m<=bm?expM:0,dp=(m>bm&&m<=bm+depM)?capM:0;
+   const cf=bn-rc-bs-(bn-rc-dp-ex)*t;c+=cf;npv+=cf*disc[m];
+   if(pb===0&&m>w1&&c>=0)pb=m}
+  if(pb){hist[pb]++;histL[pb-w1]++}else{hist[H+1]++;histL[H+1]++}
+  if(npv>0)pos++;sum+=npv;sum2+=npv*npv}
+ return{hist,histL,pos,sum,sum2,N}}
+
+
+const DEEP=5e6,CH=125000;let job=0,pool=null,dT=null;
+const WSRC=fastSim.toString()+';onmessage=e=>{const d=e.data,o=fastSim(d.p,d.b,d.CAL,d.n,d.seed);o.id=d.id;postMessage(o,[o.hist.buffer,o.histL.buffer])}';
+function mkPool(){pool=[];try{const u=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})),n=Math.max(1,Math.min(8,(navigator.hardwareConcurrency||4)-1));for(let i=0;i<n;i++)pool.push(new Worker(u))}catch(e){pool=[]}}
+function deep(p,b,H){const id=++job;clearTimeout(dT);$('sim').classList.remove('done');$('simbar').style.width='0';$('simtx').textContent='Quick view: 5,000 runs · preparing 5,000,000…';
+ dT=setTimeout(()=>{if(id!==job)return;if(pool===null)mkPool();
+  const pp=JSON.parse(JSON.stringify(p)),bb=JSON.parse(JSON.stringify(b)),n=DEEP/CH,A={hist:new Float64Array(H+2),histL:new Float64Array(H+2),pos:0,sum:0,sum2:0,N:0},t0=performance.now();let sent=0,done=0;
+  const merge=o=>{for(let m=0;m<H+2;m++){A.hist[m]+=o.hist[m];A.histL[m]+=o.histL[m]}A.pos+=o.pos;A.sum+=o.sum;A.sum2+=o.sum2;A.N+=o.N;done++;
+   $('simbar').style.width=(done/n*100).toFixed(1)+'%';$('simtx').textContent='Running 5,000,000 simulations… '+Math.round(done/n*100)+'%';
+   if(done===n){$('sim').classList.add('done');$('simtx').textContent='5,000,000 simulations · '+((performance.now()-t0)/1000).toFixed(1)+' s on '+(pool.length||1)+' core'+(pool.length>1?'s':'');show(A,true)}};
+  const job1=k=>({id,p:pp,b:bb,CAL,n:CH,seed:42+7919*(k+1)});
+  if(!pool.length){const step=()=>{if(id!==job||sent>=n)return;merge(fastSim(pp,bb,CAL,CH,42+7919*(++sent)));setTimeout(step,0)};step();return}
+  const send=w=>{if(id!==job||sent>=n)return;w.postMessage(job1(sent));sent++};
+  pool.forEach(w=>{w.onmessage=e=>{if(e.data.id===id)merge(e.data);send(w)}});pool.forEach(send)},350)}
 let tm=null;function sched(){clearTimeout(tm);tm=setTimeout(calc,60)}
 function calc(){
  const p=st,b=base(p),H=p.hz*12;
  G.forEach((g,i)=>{const e=$('gv'+i);e.textContent=i===1?mny(b.build):i===2?mny(b.fixedRun+b.tok)+'/yr':i===3?Math.round(b.RI*100)+'% ready':i===4?mny(b.prod+b.dev+(p.vend+p.decom)*1e6)+'/yr':i===5?mny(b.revb)+'/yr':i===6?mny(b.risk+p.opx*1e6*p.compe/100)+'/yr':i===7?(p.bm+p.ramp)+' mo to scale':i===8?p.ps+'% success':i===9?p.hz+' yr at '+p.wacc+'%':'$'+p.rev+'B revenue'});
  const det=run(p,b,{ovr:b.ovr,ben:b.ben,slip:p.slip,ramp:1,succ:p.ps/100+(1-p.ps/100)*CAL.failBen,runF:p.ps/100+(1-p.ps/100)*CAL.failRun});
- const N=5000,rd=rng(42),pbs=[],pbl=[],npvs=[],keep=[];
+ const N=5000,rd=rng(42),keep=[],Q={hist:new Float64Array(H+2),histL:new Float64Array(H+2),pos:0,sum:0,sum2:0,N};
  for(let i=0;i<N;i++){const z1=gauss(rd),z2=gauss(rd),ok=rd()<p.ps/100,f={ovr:Math.max(-0.2,b.ovr+z1*b.csd),ben:Math.max(0,b.ben*(1+b.bsd*(-CAL.rho*z1+Math.sqrt(1-CAL.rho*CAL.rho)*z2))),slip:rd()*2*p.slip,ramp:0.75+rd()*0.5,succ:ok?1:CAL.failBen,runF:ok?1:CAL.failRun};
-  const o=run(p,b,f);pbs.push(o.pb===null?Infinity:o.pb);pbl.push(o.pb===null?Infinity:o.pb-o.w1);npvs.push(o.npv);if(i%10===0)keep.push(o.cum)}
- const p10=q(pbs,.1),p50=q(pbs,.5),p90=q(pbs,.9),pPos=npvs.filter(v=>v>0).length/N,eN=npvs.reduce((a,v)=>a+v,0)/N,ir=irr(det.cfs);
- const fm=v=>v===Infinity?'never':v<24?v+' mo':(v/12).toFixed(1)+' yr';
+  const o=run(p,b,f);if(o.pb===null){Q.hist[H+1]++;Q.histL[H+1]++}else{Q.hist[o.pb]++;Q.histL[o.pb-o.w1]++}if(o.npv>0)Q.pos++;Q.sum+=o.npv;Q.sum2+=o.npv*o.npv;if(i%10===0)keep.push(o.cum)}
+ LAST={p,b,det,H};show(Q,false);drawCum(keep,det,H);drawBars(b,p);deep(p,b,H)}
+let LAST=null;
+const fm=v=>v===Infinity?'never':v<24?v+' mo':(v/12).toFixed(1)+' yr';
+function qh(h,N,pr){const t=Math.floor(pr*(N-1));let c=0;for(let m=0;m<h.length;m++){c+=h[m];if(c>t)return m===h.length-1?Infinity:m}return Infinity}
+function show(S,isDeep){const {p,b,det,H}=LAST,N=S.N;
+ const p10=qh(S.hist,N,.1),p50=qh(S.hist,N,.5),p90=qh(S.hist,N,.9),pPos=S.pos/N,eN=S.sum/N,se=Math.sqrt(Math.max(0,S.sum2/N-eN*eN)/N),ir=irr(det.cfs);
  let w,k,why;
  if(p50<=36&&pPos>=0.7){w='FUND';k=2;why='Median payback within 3 years and at least a 70% chance of positive NPV.'}
  else if(p50<=60||pPos>=0.5){w='FIX';k=1;why='Pays back, but slowly or with real risk. Biggest lever: '+lever(p,b)+'.'}
  else{w='KILL';k=0;why='Median payback beyond 5 years or within the horizon not at all, and under a 50% chance of positive NPV.'}
  const C=['var(--red)','var(--amb)','var(--grn)'];[0,1,2].forEach(i=>$('L'+i).classList.toggle('on',i===k));
  $('word').textContent=w;[0,1,2].forEach(i=>$('m'+i).classList.toggle('on',i===k));$('mw').textContent=w;$('mw').style.color=C[k];$('mp').textContent='P50 '+fm(p50);$('mn').textContent='NPV '+mny(eN);$('word').style.color=C[k];$('pb').textContent='P50 payback '+fm(p50);$('pb').style.color=C[k];$('why').textContent=why;
- $('k1').textContent=fm(p50);$('k1b').textContent=fm(p10)+' – '+fm(p90)+' · '+fm(q(pbl,.5))+' from first go-live';
- $('k2').textContent=mny(eN);$('k2b').textContent='base case '+mny(det.npv);
- $('k3').textContent=Math.round(pPos*100)+'%';$('k3b').textContent='over '+p.hz+' years';
+ $('k1').textContent=fm(p50);$('k1b').textContent=fm(p10)+' – '+fm(p90)+' · '+fm(qh(S.histL,N,.5))+' from first go-live';
+ $('k2').textContent=mny(eN);$('k2b').textContent='base case '+mny(det.npv)+(isDeep?' · ±'+mny(1.96*se):'');
+ $('k3').textContent=(isDeep?(pPos*100).toFixed(1):Math.round(pPos*100))+'%';$('k3b').textContent='over '+p.hz+' years';
  $('k4').textContent=ir===null?'n/a':Math.round(ir*100)+'%';$('k4b').textContent='ROI '+Math.round((det.tb-det.tc)/det.tc*100)+'% (base)';
  const scale=b.cats.reduce((a,v)=>a+v,0)*b.ben;$('k5').textContent=mny(scale*p.peak/100);$('k5b').textContent='at '+p.peak+'% adoption';
  $('k6').textContent=mny(det.tc);$('k6b').textContent='build + run, '+p.hz+' yr';
  const tb=p.rev*1e9*p.techpct/100;
  $('note').textContent='Program build equals '+(b.build/tb*100).toFixed(1)+'% of one year of a '+mny(tb)+' tech budget. '+(ML?'ML calibration on: '+ML.n+' projects, cross-validated R² overrun '+ML.o.cv.toFixed(2)+', realization '+ML.b.cv.toFixed(2)+'. ':'Calibrated to industry results: across 1,500 simulated use cases the model gives 5% payback within a year, a 3.0-year median and 26% never paying back (Deloitte: 6%, 2–4 years; IBM: 25% meet ROI expectations). ')+'Estimates, not guarantees.';
- drawCum(keep,det,H);drawHist(pbs,H);drawBars(b,p)}
+ $('hn').textContent=N.toLocaleString('en-US');drawHistH(S.hist,H)}
+
 function lever(p,b){const opts=[['data readiness',p.dq<70||p.gov<70||p.api<70],['adoption',p.peak<75],['run cost',(b.fixedRun+b.tok)>0.35*b.cats.reduce((a,v)=>a+v,0)*b.ben],['cost overrun',b.ovr>0.25],['savings capture',p.capt<50]];const o=opts.find(x=>x[1]);return o?o[0]:'scope'}
 function drawCum(keep,det,H){const s=$('cum'),W=s.clientWidth,Hh=s.clientHeight;if(!W)return;
  const P10=[],P50=[],P90=[];for(let m=0;m<H;m++){const col=keep.map(a=>a[m]);P10.push(q(col,.1));P50.push(q(col,.5));P90.push(q(col,.9))}
@@ -245,8 +290,8 @@ function drawCum(keep,det,H){const s=$('cum'),W=s.clientWidth,Hh=s.clientHeight;
  g+='<path d="'+band+'Z" fill="var(--blu)" opacity=".18"/><path d="'+med+'" fill="none" stroke="var(--blu)" stroke-width="2.5"/>';
  if(det.pb)g+='<circle cx="'+x(det.pb-1)+'" cy="'+y(0)+'" r="6" fill="var(--org)"/><text x="'+x(det.pb-1)+'" y="'+(y(0)-10)+'" text-anchor="middle" style="fill:var(--ink)">month '+det.pb+'</text>';
  s.innerHTML=g}
-function drawHist(pbs,H){const s=$('hist'),W=s.clientWidth,Hh=s.clientHeight;if(!W)return;const nb=Math.ceil(H/6)+1,c=new Array(nb).fill(0);
- pbs.forEach(v=>{c[v===Infinity?nb-1:Math.min(nb-2,Math.floor((v-1)/6))]++});const mx=Math.max(...c),bw=(W-8)/nb,B=18;
+function drawHistH(h,H){const s=$('hist'),W=s.clientWidth,Hh=s.clientHeight;if(!W)return;const nb=Math.ceil(H/6)+1,c=new Array(nb).fill(0);
+ for(let m=1;m<=H;m++)c[Math.min(nb-2,Math.floor((m-1)/6))]+=h[m];c[nb-1]+=h[H+1];const mx=Math.max(...c),bw=(W-8)/nb,B=18;
  s.innerHTML=c.map((n,i)=>{const h=(Hh-B-6)*n/mx,col=i===nb-1?'var(--red)':(i+1)*6<=36?'var(--grn)':(i+1)*6<=60?'var(--amb)':'var(--red)';return'<rect x="'+(4+i*bw+1)+'" y="'+(Hh-B-h)+'" width="'+Math.max(1,bw-2)+'" height="'+h+'" rx="2" fill="'+col+'"/>'+(i%2===0||i===nb-1?'<text x="'+(4+i*bw+bw/2)+'" y="'+(Hh-4)+'" text-anchor="middle">'+(i===nb-1?'never':((i+1)*6)+'m')+'</text>':'')}).join('')}
 function drawBars(b,p){const a=p.peak/100*b.ben,rows=[['Productivity',b.prod*a,'var(--grn)'],['Developers',b.dev*a,'var(--grn)'],['Ops, vendor, legacy',b.ops*a,'var(--grn)'],['Revenue uplift',b.revb*a,'var(--blu)'],['Risk and losses',b.risk*a,'var(--blu)'],['Run cost',b.fixedRun+b.tok*p.peak/100,'var(--red)']],mx=Math.max(...rows.map(r=>r[1]),1);
  $('bars').innerHTML=rows.map(r=>'<div class="row"><span>'+r[0]+'</span><div class="tr"><i style="width:'+(r[1]/mx*100).toFixed(1)+'%;background:'+r[2]+'"></i></div><b>'+mny(r[1])+'</b></div>').join('')}
