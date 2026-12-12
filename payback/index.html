@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Payback Calculator</title>
+<meta name="description" content="Slide six drivers to see when an AI project pays back: a traffic-light verdict, 3-year ROI and a break-even chart on one screen.">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1e1f22);--ink:light-dark(#111214,#eceef0);--mute:light-dark(#5a5d63,#9a9ea6);--line:light-dark(#d3d5d9,#2c2e33);--red:#e5483d;--amb:#f2a516;--grn:#3fa34d;--org:#ff4f00}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 Geist,system-ui,sans-serif;overflow:hidden}
+.app{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:8px;padding:10px 12px;max-width:1800px;margin:0 auto}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h1{font-size:18px;font-weight:700}
+.top small{color:var(--mute);font-size:12px}
+.card{background:var(--card);border-radius:16px;padding:10px 12px}
+.ver{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center}
+.tl{background:#111214;border-radius:14px;padding:6px;display:flex;flex-direction:column;gap:5px}
+.tl i{display:block;width:20px;height:20px;border-radius:50%;opacity:.15;transition:opacity .2s}
+.tl i.on{opacity:1}
+.big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+#word{font-size:30px;font-weight:700;line-height:1}
+#pay{font-size:30px;font-weight:500;line-height:1}
+#why{font-size:12px;color:var(--mute)}
+.kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.kpi div{background:var(--bg);border-radius:10px;padding:5px 8px}
+.kpi span{display:block;font-size:11px;color:var(--mute)}
+.kpi b{font-size:16px;font-weight:700}
+.chart{display:flex;flex-direction:column}
+.chart p{font-size:12px;color:var(--mute)}
+#svg{flex:1;width:100%;min-height:60px;display:block}
+.sl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 14px}
+.s{padding:2px 0}
+.sh{display:flex;justify-content:space-between;font-size:12.5px}
+.sh b{font-weight:700}
+input[type=range]{width:100%;height:26px;accent-color:var(--org)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.foot{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);gap:8px}
+.foot a{color:inherit}
+@media (min-width:900px){
+ body{font-size:16px}
+ .app{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);grid-template-rows:auto minmax(0,1fr) auto;gap:18px;padding:28px 40px}
+ .top,.foot{grid-column:1/-1}
+ h1{font-size:34px}.top small{font-size:16px}
+ .left{display:flex;flex-direction:column;gap:18px;min-height:0}
+ .ver{gap:28px;padding:24px 28px}
+ .tl{padding:12px;gap:10px;border-radius:24px}.tl i{width:54px;height:54px}
+ #word{font-size:72px}#pay{font-size:56px}#why{font-size:16px}
+ .kpi{gap:12px;margin-top:16px}.kpi div{padding:10px 14px}.kpi span{font-size:13px}.kpi b{font-size:26px}
+ .sl{grid-template-columns:1fr;gap:6px;padding:22px 28px;flex:1;align-content:space-evenly}
+ .sh{font-size:16px}
+ input[type=range]{height:34px}
+ .chart{padding:24px 28px}.chart p{font-size:15px}
+ .foot{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<div class="top"><h1>AI Payback Calculator</h1><small>When does it pay back?</small></div>
+<div class="left">
+<div class="card ver" aria-live="polite">
+<div class="tl" aria-hidden="true"><i id="L0" style="background:var(--red)"></i><i id="L1" style="background:var(--amb)"></i><i id="L2" style="background:var(--grn)"></i></div>
+<div>
+<div class="big"><span id="word"></span><span id="pay"></span></div>
+<p id="why"></p>
+<div class="kpi"><div><span>3-year ROI</span><b id="roi"></b></div><div><span>Net benefit / yr</span><b id="net"></b></div><div><span>3-year net</span><b id="tot"></b></div></div>
+</div>
+</div>
+<div class="card sl" id="sl"></div>
+</div>
+<div class="card chart"><p>Cumulative cash, 36 months</p><svg id="svg" role="img" aria-label="Cumulative cash over 36 months"></svg></div>
+<div class="foot"><span>Sample values. Fund ≤12 mo · Fix 13–24 · Kill 24+ or never</span><a href="../">Fund, Fix, or Kill scorecard</a></div>
+</div>
+<script>
+{
+const S=[['build','Build cost',0,2000000,25000,400000,'$'],['run','Run cost / yr',0,1000000,10000,120000,'$'],['vol','Tasks / month',0,100000,500,8000,'n'],['min','Minutes saved / task',0,60,1,6,'m'],['rate','Cost per hour',10,200,5,60,'$'],['adopt','Adoption',0,100,5,70,'%']];
+const C={r:'var(--red)',a:'var(--amb)',g:'var(--grn)'};
+const m=v=>{const a=Math.abs(v),s=v<0?'−':'';return s+'$'+(a>=1e6?(a/1e6).toFixed(a>=1e7?0:1)+'M':a>=1e3?Math.round(a/1e3)+'K':Math.round(a))};
+const fmt=(v,t)=>t==='$'?m(v):t==='%'?v+'%':t==='m'?v+' min':v.toLocaleString('en-US');
+let st={};S.forEach(s=>st[s[0]]=s[5]);
+document.getElementById('sl').innerHTML=S.map(s=>'<div class="s"><div class="sh"><label for="i_'+s[0]+'">'+s[1]+'</label><b id="o_'+s[0]+'"></b></div><input type="range" id="i_'+s[0]+'" min="'+s[2]+'" max="'+s[3]+'" step="'+s[4]+'" value="'+s[5]+'"></div>').join('');
+S.forEach(s=>document.getElementById('i_'+s[0]).addEventListener('input',e=>{st[s[0]]=+e.target.value;calc()}));
+const svg=document.getElementById('svg');let cum=[];
+function draw(){const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;const fs=W>700?15:11,all=[-st.build,...cum],lo=Math.min(0,...all),hi=Math.max(0,...all),pad=fs+6,span=(hi-lo)||1;
+const x=i=>8+i*(W-16)/36,y=v=>pad+(hi-v)*(H-2*pad)/span;
+let d='M'+x(0)+' '+y(-st.build);cum.forEach((v,i)=>d+=' L'+x(i+1).toFixed(1)+' '+y(v).toFixed(1));
+const pi=cum.findIndex(v=>v>=0),t=(X,Y,s,a)=>'<text x="'+X+'" y="'+Y+'" font-size="'+fs+'" fill="var(--mute)"'+(a?' text-anchor="'+a+'"':'')+'>'+s+'</text>';
+svg.innerHTML='<line x1="0" x2="'+W+'" y1="'+y(0)+'" y2="'+y(0)+'" stroke="var(--line)" stroke-width="1.5"/>'+
+[12,24].map(k=>'<line x1="'+x(k)+'" x2="'+x(k)+'" y1="'+pad+'" y2="'+(H-pad)+'" stroke="var(--line)" stroke-dasharray="3 4"/>'+t(x(k)+4,pad+fs,k+' mo')).join('')+
+t(W-8,fs,m(hi),'end')+t(W-8,H-4,m(lo),'end')+
+'<path d="'+d+'" fill="none" stroke="'+svg.dataset.c+'" stroke-width="'+(W>700?4:3)+'" stroke-linejoin="round"/>'+
+(pi>=0?'<circle cx="'+x(pi+1)+'" cy="'+y(0)+'" r="'+(W>700?8:6)+'" fill="var(--org)"/>'+t(x(pi+1),y(0)+(fs+10),'Break-even, month '+(pi+1),x(pi+1)>W*.7?'end':'middle'):'')}
+new ResizeObserver(draw).observe(svg);
+function calc(){S.forEach(s=>document.getElementById('o_'+s[0]).textContent=fmt(st[s[0]],s[6]));
+const gross=st.vol*st.min/60*st.rate*st.adopt/100,runM=st.run/12;cum=[];let c=-st.build,pay=null;
+for(let i=1;i<=36;i++){const ramp=Math.min(1,i/6);c+=gross*ramp-runM;cum.push(c);if(pay===null&&c>=0)pay=i}
+const netYr=(gross-runM)*12,tot=c,inv=st.build+st.run*3,roi=inv?Math.round(tot/inv*100):0;
+let w,k,why;if(pay!==null&&pay<=12){w='FUND';k='g';why='Pays back within a year, including a 6-month adoption ramp.'}
+else if(pay!==null&&pay<=24){w='FIX';k='a';why='Pays back in year two. Raise adoption or cut run cost.'}
+else{w='KILL';k='r';why=gross<=runM?'Never pays back: run cost exceeds the benefit.':'Payback beyond 2 years. Rethink scope.'}
+['r','a','g'].forEach((n,i)=>document.getElementById('L'+i).classList.toggle('on',n===k));
+const wd=document.getElementById('word');wd.textContent=w;wd.style.color=C[k];
+const p=document.getElementById('pay');p.textContent=pay?pay+' mo':'never';p.style.color=C[k];
+document.getElementById('why').textContent=why;
+document.getElementById('roi').textContent=roi+'%';document.getElementById('net').textContent=m(netYr);document.getElementById('tot').textContent=m(tot);
+svg.dataset.c=C[k];draw()}
+calc();
+}
+</script>
+</body>
+</html>
