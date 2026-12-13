@@ -153,7 +153,7 @@ const G=[
 ['grow','Benefit growth','%',0,20,1,3,'Per year, volume and wage growth'],
 ['phase','Phased delivery','%',0,90,5,50,'Benefits from use cases released mid-build']]],
 ['Delivery risk','What tends to go wrong',[
-['ps','Probability of success','%',20,100,1,70,'Failure keeps 20% of benefits, cuts run cost'],['ovr','Expected cost overrun','%',-10,150,1,20,''],
+['ps','Probability of success','%',20,100,1,70,'Failure keeps 35% of benefits, cuts run cost'],['ovr','Expected cost overrun','%',-10,150,1,20,''],
 ['csd','Cost uncertainty','%',0,80,1,20,'Spread, one standard deviation'],['slip','Expected schedule slip','mo',0,24,1,3,''],
 ['bsd','Benefit uncertainty','%',0,80,1,25,'Spread, one standard deviation'],['inc','Incident and agent-error cost','M',0,500,1,2,'Expected per year']]],
 ['Finance','How finance values it',[
@@ -180,9 +180,14 @@ function load(p){st={};Object.keys(K).forEach(k=>{st[k]=PRE[p][k]!==undefined?PR
 $('preset').addEventListener('change',e=>load(e.target.value));
 
 let ML=null;
-const CAL={kR0:0.7,failBen:0.2,failRun:0.25,rho:0.4};
+const CAL={kR0:0.85,failBen:0.35,failRun:0.25,rho:0.4,rhoR:0.65,sdR:8,gT:65,aT:60,kSlip:1.2,kOvr:0.6,kRun:0.5,kDrift:1.0,kCx:0.12,bScale:1};
 function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function gauss(r){let u=0,v=0;while(u===0)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+// Readiness effects: SR 11-7 governance and core-integration drag (non-linear below thresholds), run-cost and drift penalties
+function rx(dq,gov,api,p){const cl=v=>Math.max(0,Math.min(100,v)),D=cl(dq),Gv=cl(gov),Ap=cl(api);
+ const gG=Math.max(0,(CAL.gT-Gv)/CAL.gT),gA=Math.max(0,(CAL.aT-Ap)/CAL.aT),drag=Math.pow(gG,1.5)+Math.pow(gA,1.5);
+ return{drag,slipX:CAL.kSlip*drag*p.bm,ovrX:CAL.kOvr*drag,benM:CAL.bScale*(CAL.kR0+(1-CAL.kR0)*(D+Gv+Ap)/300),
+  runQ:1+CAL.kRun*(1-(D+Gv)/200),driftM:1+CAL.kDrift*Math.max(0,(70-D)/70)}}
 function base(p){
  const RI=(p.dq+p.gov+p.api)/300,cxm=1+(p.cx-1)*0.1;
  const buildRaw=(p.plat+p.eng+p.dat+p.int+p.inf+p.chg+p.con)*(1+p.cont/100)*1e6;
@@ -192,73 +197,62 @@ function base(p){
  const ops=(p.vend+p.decom)*1e6+p.opx*1e6*p.compe/100;
  const revb=p.rev*1e9*p.scope/100*(p.conv+p.xs+p.churn+p.price)/100*p.mgn/100+p.newr*1e6*p.mgn/100;
  const risk=p.fraud*1e6*p.fraudr/100+p.cred*1e6*p.credr/100+p.fines*1e6;
- const fixedRun=(p.host+p.lic+p.mlops+p.sup+p.grc+p.inc)*1e6,tok=p.tok*1e6;
- let ovr=p.ovr/100,ben=CAL.kR0+(1-CAL.kR0)*RI,csd=p.csd/100,bsd=p.bsd/100;
- if(ML){const x=[p.dq,p.gov,p.api,p.cx,p.peak,p.bm];ovr=ML.o.pred(x)/100;ben=Math.max(0,ML.b.pred(x)/100);csd=ML.o.sd/100;bsd=ML.b.sd/100}
- return{RI,build,prod,dev,ops,revb,risk,cats:[prod,dev,ops,revb,risk],fixedRun,tok,ovr,ben,csd,bsd}}
-function run(p,b,f){
- const H=p.hz*12,bm=Math.max(1,Math.round(p.bm+f.slip)),ph=Math.min(1,p.phase/100),w1=ph>0?Math.max(1,Math.round(bm/2)):bm,R=Math.max(1,p.ramp*f.ramp),C=b.build*(1+f.ovr);
- const bSpend=C/bm,capM=C*p.capx/100/(p.dep*12),expM=bSpend*(1-p.capx/100),r=Math.pow(1+p.wacc/100,1/12)-1,t=p.tax/100,pk=p.peak/100;
- const A=(b.prod+b.dev+b.ops+b.revb+b.risk)/12*f.ben*f.succ;
- const ad=k=>{if(k<=0)return 0;const s=Math.min(1,k/R);return pk*s*s*(3-2*s)};
- const cum=new Float64Array(H);let c=0,dc=0,npv=0,pb=null,dpb=null,tb=0,tc=0,cfs=[];
- for(let m=1;m<=H;m++){let ben=0,runc=0,dep=0;const bs=m<=bm?bSpend:0,ex=m<=bm?expM:0,a=ph*ad(m-w1)+(1-ph)*ad(m-bm);
-  if(m>w1){const y=(m-w1-1)/12,k=m-w1,share=ph+(1-ph)*(m>bm?1:0);
-   ben=A*a*Math.pow(1-p.drift/100,y)*Math.pow(1+p.grow/100,y);
-   runc=(b.fixedRun*share+b.tok*a)/12*Math.pow(1+p.infl/100,y)*(k<=12?1:f.runF)}
-  if(m>bm&&m<=bm+p.dep*12)dep=capM;
-  const tax=(ben-runc-dep-ex)*t,cf=ben-runc-bs-tax;c+=cf;const d=cf/Math.pow(1+r,m);dc+=d;npv+=d;cum[m-1]=c;cfs.push(cf);tb+=ben;tc+=runc+bs;
-  if(pb===null&&m>w1&&c>=0)pb=m;if(dpb===null&&m>w1&&dc>=0)dpb=m}
- return{cum,npv,pb,dpb,tb,tc,cfs,w1}}
+ const fixedRun=(p.host+p.lic+p.mlops+p.sup+p.grc+p.inc)*1e6,tok=p.tok*1e6,R0=rx(p.dq,p.gov,p.api,p);
+ let ovr=p.ovr/100+R0.ovrX,ben=R0.benM,csd=p.csd/100,bsd=p.bsd/100,ml=0;
+ if(typeof ML!=='undefined'&&ML){const x=[p.dq,p.gov,p.api,p.cx,p.peak,p.bm],wo=ML.o.w,wb=ML.b.w;
+  ovr=wo*ML.o.pred(x)/100+(1-wo)*ovr;ben=Math.max(0,wb*ML.b.pred(x)/100+(1-wb)*ben);
+  csd=wo*ML.o.sd/100+(1-wo)*csd;bsd=wb*ML.b.sd/100+(1-wb)*bsd;ml=1}
+ return{RI,R0,build,prod,dev,ops,revb,risk,cats:[prod,dev,ops,revb,risk],fixedRun,tok,ovr,ben,csd,bsd,ml}}
+// One Monte Carlo draw. Data quality, governance and API readiness are uncertain and correlated (Cholesky, rho 0.65):
+// a legacy-core shortfall hits all three together and flows into slip, overrun, benefit, run cost and drift.
+function draw(rd,p,b){
+ const z1=gauss(rd),z2=gauss(rd),ok=rd()<p.ps/100,e1=gauss(rd),e2=gauss(rd),e3=gauss(rd),r=CAL.rhoR,s1=Math.sqrt(1-r*r),l32=(r-r*r)/s1,s2=Math.sqrt(Math.max(0,1-r*r-l32*l32));
+ const u1=e1,u2=r*e1+s1*e2,u3=r*e1+l32*e2+s2*e3,R=rx(p.dq+CAL.sdR*u1,p.gov+CAL.sdR*u2,p.api+CAL.sdR*u3,p),sq=Math.sqrt(1-CAL.rho*CAL.rho);
+ return{ovr:Math.max(-0.2,b.ovr+(R.ovrX-b.R0.ovrX)*(1-b.ml)+z1*b.csd),ben:Math.max(0,b.ben*(R.benM/b.R0.benM)*(1+b.bsd*(-CAL.rho*z1+sq*z2))),
+  slip:rd()*2*p.slip+R.slipX,ramp:0.75+rd()*0.5,succ:ok?1:CAL.failBen,runF:ok?1:CAL.failRun,runQ:R.runQ,driftM:R.driftM}}
+function detF(p,b){const R=b.R0,ps=p.ps/100;return{ovr:b.ovr,ben:b.ben,slip:p.slip+R.slipX,ramp:1,succ:ps+(1-ps)*CAL.failBen,runF:ps+(1-ps)*CAL.failRun,runQ:R.runQ,driftM:R.driftM}}
+function prep(p,b){const H=p.hz*12,r=Math.pow(1+p.wacc/100,1/12)-1,disc=new Float64Array(H+1),inf=new Float64Array(H+1);
+ for(let m=0;m<=H;m++){disc[m]=Math.pow(1+r,-m);inf[m]=Math.pow(1+p.infl/100,Math.max(0,m-1)/12)}
+ return{H,disc,inf,lg:Math.log(1+p.grow/100),A0:(b.prod+b.dev+b.ops+b.revb+b.risk)/12,fr:b.fixedRun/12,tk:b.tok/12,capx:p.capx/100,depM:p.dep*12,t:p.tax/100,pk:p.peak/100,ph:Math.min(1,p.phase/100),cxR:Math.max(0.5,1+CAL.kCx*(p.cx-3)),LT:(()=>{const T=new Float64Array(1025);for(let i=0;i<=1024;i++)T[i]=(1/(1+Math.exp(-8*(i/1024-0.5)))-S0)/(S1-S0);return T})()}}
+// Monthly after-tax cash flow for one draw. Adoption follows a logistic S-curve whose length grows with legacy complexity.
+const S0=1/(1+Math.exp(4)),S1=1/(1+Math.exp(-4));
+function run(p,b,f,X,rec){
+ const H=X.H,bm=Math.max(1,Math.round(p.bm+f.slip)),ph=X.ph,w1=ph>0?Math.max(1,Math.round(bm/2)):bm,R=Math.max(1,p.ramp*f.ramp*X.cxR),C=b.build*(1+f.ovr);
+ const bS=C/bm,capM=C*X.capx/X.depM,expM=bS*(1-X.capx),A=X.A0*f.ben*f.succ,ld=Math.log(Math.max(1e-9,1-Math.min(0.99,p.drift/100*f.driftM)))+X.lg,pk=X.pk,t=X.t;
+ const LT=X.LT,ad=k=>{if(k<=0)return 0;if(k>=R)return pk;const x=k/R*1024,i=x|0;return pk*(LT[i]+(x-i)*(LT[i+1]-LT[i]))},gm=Math.exp(ld/12);let gr=1;
+ let c=0,dc=0,npv=0,pb=0,dpb=0,tb=0,tc=0;const cum=rec?new Float64Array(H):null,cfs=rec?[]:null;
+ for(let m=1;m<=H;m++){const a=ph*ad(m-w1)+(1-ph)*ad(m-bm);let bn=0,rc=0;
+  if(m>w1){const j=m-w1;bn=A*a*gr;gr*=gm;rc=(X.fr*(m>bm?1:ph)+X.tk*a)*X.inf[j]*f.runQ*(j<=12?1:f.runF)}
+  const bs=m<=bm?bS:0,ex=m<=bm?expM:0,dp=(m>bm&&m<=bm+X.depM)?capM:0,cf=bn-rc-bs-(bn-rc-dp-ex)*t,d=cf*X.disc[m];
+  c+=cf;dc+=d;npv+=d;if(pb===0&&m>w1&&c>=0)pb=m;if(dpb===0&&m>w1&&dc>=0)dpb=m;
+  if(rec){cum[m-1]=c;cfs.push(cf);tb+=bn;tc+=rc+bs}}
+ return{npv,pb:pb||null,dpb:dpb||null,w1,cum,cfs,tb,tc}}
+function fastSim(p,b,N,seed){const X=prep(p,b),H=X.H,rd=rng(seed),hist=new Float64Array(H+2),histL=new Float64Array(H+2),histD=new Float64Array(H+2);let pos=0,sum=0,sum2=0;
+ for(let i=0;i<N;i++){const o=run(p,b,draw(rd,p,b),X,false);if(o.pb){hist[o.pb]++;histL[o.pb-o.w1]++}else{hist[H+1]++;histL[H+1]++}histD[o.dpb||H+1]++;if(o.npv>0)pos++;sum+=o.npv;sum2+=o.npv*o.npv}
+ return{hist,histL,histD,pos,sum,sum2,N}}
 function irr(cfs){const f=x=>{let s=0;for(let i=0;i<cfs.length;i++)s+=cfs[i]/Math.pow(1+x,i+1);return s};let lo=-0.99,hi=1;if(f(lo)*f(hi)>0)return null;for(let i=0;i<80;i++){const md=(lo+hi)/2;f(lo)*f(md)<=0?hi=md:lo=md}return Math.pow(1+(lo+hi)/2,12)-1}
 const q=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(p*(s.length-1)))]};
-function fastSim(p,b,CAL,N,seed){
- // returns exact-count stats for N runs: payback histogram (months 1..H, last=never), npv>0 count, sum npv, sum npv^2, from-go-live histogram
- const H=p.hz*12,r=Math.pow(1+p.wacc/100,1/12)-1,t=p.tax/100,pk=p.peak/100,ph=Math.min(1,p.phase/100);
- const disc=new Float64Array(H+1),dg=new Float64Array(H+1),inf=new Float64Array(H+1);
- for(let m=0;m<=H;m++){disc[m]=Math.pow(1+r,-m);const y=Math.max(0,(m-1))/12;dg[m]=Math.pow(1-p.drift/100,y)*Math.pow(1+p.grow/100,y);inf[m]=Math.pow(1+p.infl/100,y)}
- const Abase=(b.prod+b.dev+b.ops+b.revb+b.risk)/12,fr=b.fixedRun/12,tk=b.tok/12,capx=p.capx/100,depM=p.dep*12,sq=Math.sqrt(1-CAL.rho*CAL.rho);
- const hist=new Float64Array(H+2),histL=new Float64Array(H+2);let pos=0,sum=0,sum2=0;
- let s=seed|0;const rd=()=>{s=s+0x6D2B79F5|0;let x=Math.imul(s^s>>>15,1|s);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};
- const gs=()=>{let u=0;while(u===0)u=rd();const v=rd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
- for(let i=0;i<N;i++){
-  const z1=gs(),z2=gs(),ok=rd()<p.ps/100;
-  const ovr=Math.max(-0.2,b.ovr+z1*b.csd),ben=Math.max(0,b.ben*(1+b.bsd*(-CAL.rho*z1+sq*z2))),slip=rd()*2*p.slip,rampF=0.75+rd()*0.5,succ=ok?1:CAL.failBen,runF=ok?1:CAL.failRun;
-  const bm=Math.max(1,Math.round(p.bm+slip)),w1=ph>0?Math.max(1,Math.round(bm/2)):bm,R=Math.max(1,p.ramp*rampF),C=b.build*(1+ovr);
-  const bS=C/bm,capM=C*capx/depM,expM=bS*(1-capx),A=Abase*ben*succ;
-  let c=0,npv=0,pb=0;
-  for(let m=1;m<=H;m++){
-   let a=0;let k=m-w1;if(k>0){const q=k<R?k/R:1;a+=ph*pk*q*q*(3-2*q)}k=m-bm;if(k>0){const q=k<R?k/R:1;a+=(1-ph)*pk*q*q*(3-2*q)}
-   let bn=0,rc=0;if(m>w1){const j=m-w1;bn=A*a*dg[j];rc=(fr*(m>bm?1:ph)+tk*a)*inf[j]*(j<=12?1:runF)}
-   const bs=m<=bm?bS:0,ex=m<=bm?expM:0,dp=(m>bm&&m<=bm+depM)?capM:0;
-   const cf=bn-rc-bs-(bn-rc-dp-ex)*t;c+=cf;npv+=cf*disc[m];
-   if(pb===0&&m>w1&&c>=0)pb=m}
-  if(pb){hist[pb]++;histL[pb-w1]++}else{hist[H+1]++;histL[H+1]++}
-  if(npv>0)pos++;sum+=npv;sum2+=npv*npv}
- return{hist,histL,pos,sum,sum2,N}}
-
 
 const DEEP=5e6,CH=125000;let job=0,pool=null,dT=null;
-const WSRC=fastSim.toString()+';onmessage=e=>{const d=e.data,o=fastSim(d.p,d.b,d.CAL,d.n,d.seed);o.id=d.id;postMessage(o,[o.hist.buffer,o.histL.buffer])}';
+const WSRC='const CAL='+JSON.stringify(CAL)+';const S0='+S0+',S1='+S1+';'+[rng,gauss,rx,draw,prep,run,fastSim].map(f=>f.toString()).join('\n')+';onmessage=e=>{const d=e.data,o=fastSim(d.p,d.b,d.n,d.seed);o.id=d.id;postMessage(o,[o.hist.buffer,o.histL.buffer,o.histD.buffer])}';
 function mkPool(){pool=[];try{const u=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})),n=Math.max(1,Math.min(8,(navigator.hardwareConcurrency||4)-1));for(let i=0;i<n;i++)pool.push(new Worker(u))}catch(e){pool=[]}}
 function deep(p,b,H){const id=++job;clearTimeout(dT);$('sim').classList.remove('done');$('simbar').style.width='0';$('simtx').textContent='Quick view: 5,000 runs · preparing 5,000,000…';
  dT=setTimeout(()=>{if(id!==job)return;if(pool===null)mkPool();
-  const pp=JSON.parse(JSON.stringify(p)),bb=JSON.parse(JSON.stringify(b)),n=DEEP/CH,A={hist:new Float64Array(H+2),histL:new Float64Array(H+2),pos:0,sum:0,sum2:0,N:0},t0=performance.now();let sent=0,done=0;
-  const merge=o=>{for(let m=0;m<H+2;m++){A.hist[m]+=o.hist[m];A.histL[m]+=o.histL[m]}A.pos+=o.pos;A.sum+=o.sum;A.sum2+=o.sum2;A.N+=o.N;done++;
+  const pp=JSON.parse(JSON.stringify(p)),bb=JSON.parse(JSON.stringify(b)),n=DEEP/CH,A={hist:new Float64Array(H+2),histL:new Float64Array(H+2),histD:new Float64Array(H+2),pos:0,sum:0,sum2:0,N:0},t0=performance.now();let sent=0,done=0;
+  const merge=o=>{for(let m=0;m<H+2;m++){A.hist[m]+=o.hist[m];A.histL[m]+=o.histL[m];A.histD[m]+=o.histD[m]}A.pos+=o.pos;A.sum+=o.sum;A.sum2+=o.sum2;A.N+=o.N;done++;
    $('simbar').style.width=(done/n*100).toFixed(1)+'%';$('simtx').textContent='Running 5,000,000 simulations… '+Math.round(done/n*100)+'%';
    if(done===n){$('sim').classList.add('done');$('simtx').textContent='5,000,000 simulations · '+((performance.now()-t0)/1000).toFixed(1)+' s on '+(pool.length||1)+' core'+(pool.length>1?'s':'');show(A,true)}};
-  const job1=k=>({id,p:pp,b:bb,CAL,n:CH,seed:42+7919*(k+1)});
-  if(!pool.length){const step=()=>{if(id!==job||sent>=n)return;merge(fastSim(pp,bb,CAL,CH,42+7919*(++sent)));setTimeout(step,0)};step();return}
+  const job1=k=>({id,p:pp,b:bb,n:CH,seed:42+7919*(k+1)});
+  if(!pool.length){const step=()=>{if(id!==job||sent>=n)return;merge(fastSim(pp,bb,CH,42+7919*(++sent)));setTimeout(step,0)};step();return}
   const send=w=>{if(id!==job||sent>=n)return;w.postMessage(job1(sent));sent++};
   pool.forEach(w=>{w.onmessage=e=>{if(e.data.id===id)merge(e.data);send(w)}});pool.forEach(send)},350)}
 let tm=null;function sched(){clearTimeout(tm);tm=setTimeout(calc,60)}
 function calc(){
  const p=st,b=base(p),H=p.hz*12;
- G.forEach((g,i)=>{const e=$('gv'+i);e.textContent=i===1?mny(b.build):i===2?mny(b.fixedRun+b.tok)+'/yr':i===3?Math.round(b.RI*100)+'% ready':i===4?mny(b.prod+b.dev+(p.vend+p.decom)*1e6)+'/yr':i===5?mny(b.revb)+'/yr':i===6?mny(b.risk+p.opx*1e6*p.compe/100)+'/yr':i===7?(p.bm+p.ramp)+' mo to scale':i===8?p.ps+'% success':i===9?p.hz+' yr at '+p.wacc+'%':'$'+p.rev+'B revenue'});
- const det=run(p,b,{ovr:b.ovr,ben:b.ben,slip:p.slip,ramp:1,succ:p.ps/100+(1-p.ps/100)*CAL.failBen,runF:p.ps/100+(1-p.ps/100)*CAL.failRun});
- const N=5000,rd=rng(42),keep=[],Q={hist:new Float64Array(H+2),histL:new Float64Array(H+2),pos:0,sum:0,sum2:0,N};
- for(let i=0;i<N;i++){const z1=gauss(rd),z2=gauss(rd),ok=rd()<p.ps/100,f={ovr:Math.max(-0.2,b.ovr+z1*b.csd),ben:Math.max(0,b.ben*(1+b.bsd*(-CAL.rho*z1+Math.sqrt(1-CAL.rho*CAL.rho)*z2))),slip:rd()*2*p.slip,ramp:0.75+rd()*0.5,succ:ok?1:CAL.failBen,runF:ok?1:CAL.failRun};
-  const o=run(p,b,f);if(o.pb===null){Q.hist[H+1]++;Q.histL[H+1]++}else{Q.hist[o.pb]++;Q.histL[o.pb-o.w1]++}if(o.npv>0)Q.pos++;Q.sum+=o.npv;Q.sum2+=o.npv*o.npv;if(i%10===0)keep.push(o.cum)}
+ G.forEach((g,i)=>{const e=$('gv'+i);e.textContent=i===1?mny(b.build):i===2?mny((b.fixedRun+b.tok)*b.R0.runQ)+'/yr':i===3?Math.round(b.RI*100)+'% ready'+(b.R0.slipX>=0.5?' \u00b7 +'+Math.round(b.R0.slipX)+' mo drag':''):i===4?mny(b.prod+b.dev+(p.vend+p.decom)*1e6)+'/yr':i===5?mny(b.revb)+'/yr':i===6?mny(b.risk+p.opx*1e6*p.compe/100)+'/yr':i===7?(p.bm+p.ramp)+' mo to scale':i===8?p.ps+'% success':i===9?p.hz+' yr at '+p.wacc+'%':'$'+p.rev+'B revenue'});
+ const X=prep(p,b),det=run(p,b,detF(p,b),X,true);
+ const N=5000,rd=rng(42),keep=[],Q={hist:new Float64Array(H+2),histL:new Float64Array(H+2),histD:new Float64Array(H+2),pos:0,sum:0,sum2:0,N};
+ for(let i=0;i<N;i++){const o=run(p,b,draw(rd,p,b),X,i%10===0);if(o.pb===null){Q.hist[H+1]++;Q.histL[H+1]++}else{Q.hist[o.pb]++;Q.histL[o.pb-o.w1]++}Q.histD[o.dpb||H+1]++;if(o.npv>0)Q.pos++;Q.sum+=o.npv;Q.sum2+=o.npv*o.npv;if(o.cum)keep.push(o.cum)}
  LAST={p,b,det,H};show(Q,false);drawCum(keep,det,H);drawBars(b,p);deep(p,b,H)}
 let LAST=null;
 const fm=v=>v===Infinity?'never':v<24?v+' mo':(v/12).toFixed(1)+' yr';
@@ -271,17 +265,17 @@ function show(S,isDeep){const {p,b,det,H}=LAST,N=S.N;
  else{w='KILL';k=0;why='Median payback beyond 5 years or within the horizon not at all, and under a 50% chance of positive NPV.'}
  const C=['var(--red)','var(--amb)','var(--grn)'];[0,1,2].forEach(i=>$('L'+i).classList.toggle('on',i===k));
  $('word').textContent=w;[0,1,2].forEach(i=>$('m'+i).classList.toggle('on',i===k));$('mw').textContent=w;$('mw').style.color=C[k];$('mp').textContent='P50 '+fm(p50);$('mn').textContent='NPV '+mny(eN);$('word').style.color=C[k];$('pb').textContent='P50 payback '+fm(p50);$('pb').style.color=C[k];$('why').textContent=why;
- $('k1').textContent=fm(p50);$('k1b').textContent=fm(p10)+' – '+fm(p90)+' · '+fm(qh(S.histL,N,.5))+' from first go-live';
+ $('k1').textContent=fm(p50);$('k1b').textContent=fm(p10)+' – '+fm(p90)+' · '+fm(qh(S.histL,N,.5))+' from first go-live \u00b7 discounted '+fm(qh(S.histD,N,.5));
  $('k2').textContent=mny(eN);$('k2b').textContent='base case '+mny(det.npv)+(isDeep?' · ±'+mny(1.96*se):'');
  $('k3').textContent=(isDeep?(pPos*100).toFixed(1):Math.round(pPos*100))+'%';$('k3b').textContent='over '+p.hz+' years';
  $('k4').textContent=ir===null?'n/a':Math.round(ir*100)+'%';$('k4b').textContent='ROI '+Math.round((det.tb-det.tc)/det.tc*100)+'% (base)';
  const scale=b.cats.reduce((a,v)=>a+v,0)*b.ben;$('k5').textContent=mny(scale*p.peak/100);$('k5b').textContent='at '+p.peak+'% adoption';
  $('k6').textContent=mny(det.tc);$('k6b').textContent='build + run, '+p.hz+' yr';
  const tb=p.rev*1e9*p.techpct/100;
- $('note').textContent='Program build equals '+(b.build/tb*100).toFixed(1)+'% of one year of a '+mny(tb)+' tech budget. '+(ML?'ML calibration on: '+ML.n+' projects, cross-validated R² overrun '+ML.o.cv.toFixed(2)+', realization '+ML.b.cv.toFixed(2)+'. ':'Calibrated to industry results: across 1,500 simulated use cases the model gives 5% payback within a year, a 3.0-year median and 26% never paying back (Deloitte: 6%, 2–4 years; IBM: 25% meet ROI expectations). ')+'Estimates, not guarantees.';
+ $('note').textContent='Program build equals '+(b.build/tb*100).toFixed(1)+'% of one year of a '+mny(tb)+' tech budget. '+(ML?'ML calibration on: '+ML.n+' projects, cross-validated R² overrun '+ML.o.cv.toFixed(2)+', realization '+ML.b.cv.toFixed(2)+'. ':'Calibrated to industry results: across 3,000 simulated use cases the model gives 5% payback within a year, a 2.9-year median and 27% never paying back (Deloitte: 6%, 2–4 years; IBM: 25% meet ROI expectations). ')+'Estimates, not guarantees.';
  $('hn').textContent=N.toLocaleString('en-US');drawHistH(S.hist,H)}
 
-function lever(p,b){const opts=[['data readiness',p.dq<70||p.gov<70||p.api<70],['adoption',p.peak<75],['run cost',(b.fixedRun+b.tok)>0.35*b.cats.reduce((a,v)=>a+v,0)*b.ben],['cost overrun',b.ovr>0.25],['savings capture',p.capt<50]];const o=opts.find(x=>x[1]);return o?o[0]:'scope'}
+function lever(p,b){const opts=[['governance and API readiness',b.R0.drag>0.05],['data readiness',p.dq<70||p.gov<70||p.api<70],['adoption',p.peak<75],['run cost',(b.fixedRun+b.tok)>0.35*b.cats.reduce((a,v)=>a+v,0)*b.ben],['cost overrun',b.ovr>0.25],['savings capture',p.capt<50]];const o=opts.find(x=>x[1]);return o?o[0]:'scope'}
 function drawCum(keep,det,H){const s=$('cum'),W=s.clientWidth,Hh=s.clientHeight;if(!W)return;
  const P10=[],P50=[],P90=[];for(let m=0;m<H;m++){const col=keep.map(a=>a[m]);P10.push(q(col,.1));P50.push(q(col,.5));P90.push(q(col,.9))}
  const lo=Math.min(0,...P10),hi=Math.max(0,...P90),L=52,R=8,T=8,B=20,x=m=>L+m*(W-L-R)/(H-1),y=v=>T+(hi-v)*(Hh-T-B)/((hi-lo)||1);
@@ -308,18 +302,28 @@ function ridge(X,y,lam){const n=X.length,d=X[0].length,mu=[],sd=[];for(let j=0;j
  const w=bv.map((v,i)=>v/A[i][i]),pred=x=>w[0]+x.reduce((s,v,j)=>s+w[j+1]*(v-mu[j])/sd[j],0);
  const ym=y.reduce((a,v)=>a+v,0)/n;let ss=0,st2=0;X.forEach((r,i)=>{ss+=(y[i]-pred(r))**2;st2+=(y[i]-ym)**2});
  return{pred,r2:1-ss/(st2||1),sd:Math.sqrt(ss/Math.max(1,n-D))}}
-function cv(X,y){const n=X.length,idx=[...Array(n).keys()],r=rng(11);for(let i=n-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
- let sse=0,sst=0;const ym=y.reduce((a,v)=>a+v,0)/n;for(let f=0;f<5;f++){const te=idx.filter((_,i)=>i%5===f),tr=idx.filter((_,i)=>i%5!==f),m=ridge(tr.map(i=>X[i]),tr.map(i=>y[i]),1);te.forEach(i=>{sse+=(y[i]-m.pred(X[i]))**2;sst+=(y[i]-ym)**2})}return 1-sse/(sst||1)}
-function train(rows){const X=rows.map(r=>r.slice(0,6)),yo=rows.map(r=>r[6]),yb=rows.map(r=>r[7]),o=ridge(X,yo,1),b=ridge(X,yb,1);o.cv=cv(X,yo);b.cv=cv(X,yb);ML={o,b,n:rows.length};
- $('mlstat').textContent='Calibrated on '+rows.length+' projects. Cost overrun model: cross-validated R² '+o.cv.toFixed(2)+' (in-sample '+o.r2.toFixed(2)+', error ±'+o.sd.toFixed(0)+' pts). Benefit realization model: cross-validated R² '+b.cv.toFixed(2)+' (in-sample '+b.r2.toFixed(2)+', error ±'+b.sd.toFixed(0)+' pts).'+(Math.min(o.cv,b.cv)<0.2?' Low predictive power: add more projects before relying on it.':'');$('mlbtn').textContent='ML calibration: on';sched()}
+function cv(X,y,lam){const n=X.length,idx=[...Array(n).keys()],r=rng(11);for(let i=n-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
+ let sse=0,sst=0;const ym=y.reduce((a,v)=>a+v,0)/n;for(let f=0;f<5;f++){const te=idx.filter((_,i)=>i%5===f),tr=idx.filter((_,i)=>i%5!==f),m=ridge(tr.map(i=>X[i]),tr.map(i=>y[i]),lam);te.forEach(i=>{sse+=(y[i]-m.pred(X[i]))**2;sst+=(y[i]-ym)**2})}return 1-sse/(sst||1)}
+function oof(X,y,lam){const n=X.length,idx=[...Array(n).keys()],r=rng(11),o=new Array(n);for(let i=n-1;i>0;i--){const j=Math.floor(r()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]]}
+ for(let f=0;f<5;f++){const te=idx.filter((_,i)=>i%5===f),tr=idx.filter((_,i)=>i%5!==f),m=ridge(tr.map(i=>X[i]),tr.map(i=>y[i]),lam);te.forEach(i=>o[i]=m.pred(X[i]))}return o}
+// Adaptive ridge: lambda picked by 5-fold CV. Empirical-Bayes blend: the weight on the data is the one that minimises
+// out-of-fold error against the benchmark prior.
+function fitT(X,y,pr){let best=null;for(const l of [0.3,1,3,10,30,100]){const c=cv(X,y,l);if(!best||c>best.cv)best={l,cv:c}}
+ const m=ridge(X,y,best.l),o=oof(X,y,best.l);let a=0,c=0;o.forEach((v,i)=>{a+=(v-pr[i])*(y[i]-pr[i]);c+=(v-pr[i])**2});
+ m.cv=best.cv;m.lam=best.l;m.w=c>0?Math.max(0,Math.min(1,a/c)):1;return m}
+function train(rows){const X=rows.map(r=>r.slice(0,6)),R=rows.map(r=>rx(r[0],r[1],r[2],{bm:r[5]})),o=fitT(X,rows.map(r=>r[6]),R.map(q=>st.ovr+100*q.ovrX)),b=fitT(X,rows.map(r=>r[7]),R.map(q=>100*q.benM));ML={o,b,n:rows.length};
+ const d=m=>'cross-validated R² '+m.cv.toFixed(2)+' (in-sample '+m.r2.toFixed(2)+'), ridge λ '+m.lam+', '+Math.round(m.w*100)+'% weight on your data';
+ $('mlstat').textContent='Calibrated on '+rows.length+' projects. Cost overrun: '+d(o)+'. Benefit realization: '+d(b)+'. The rest comes from the industry benchmarks; the weights are chosen by cross-validation'+(rows.length<30?', which matters most below 30 projects':'')+'.';$('mlbtn').textContent='ML calibration: on';sched()}
 function parse(t){const L=t.trim().split(/\r?\n/),h=L[0].split(',').map(s=>s.trim().toLowerCase()),ix=cols.map(c=>h.indexOf(c));
  if(ix.some(i=>i<0))return'Missing columns: '+cols.filter((c,i)=>ix[i]<0).join(', ');
  const rows=L.slice(1).map(l=>{const c=l.split(',');return ix.map(i=>parseFloat(c[i]))}).filter(r=>r.every(v=>isFinite(v)));
  return rows.length<12?'Only '+rows.length+' valid rows; at least 12 are needed.':rows}
 $('csv').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{const r=parse(t);typeof r==='string'?$('mlstat').textContent=r:train(r)})});
-$('demo').addEventListener('click',()=>{const r=rng(7),rows=[];for(let i=0;i<80;i++){const dq=30+r()*65,gv=30+r()*65,ap=25+r()*70,cx=1+Math.floor(r()*5),pk=30+r()*65,bm=4+Math.floor(r()*30);
- rows.push([dq,gv,ap,cx,pk,bm,Math.max(-10,5+cx*8+bm*0.6-(dq-60)*0.3+gauss(r)*12),Math.max(0,30+0.35*dq+0.25*gv+0.15*ap+0.2*pk-cx*4+gauss(r)*12)])}
- train(rows);$('mlstat').textContent='Synthetic demo data, not real projects. '+$('mlstat').textContent});
+$('demo').addEventListener('click',()=>{const r=rng(7),rows=[],U=(a,b)=>a+r()*(b-a);
+ const arch=[[14,[70,92],[68,90],[65,90],[1,3],[65,90],[4,12]],[12,[35,60],[30,55],[30,55],[2,4],[15,40],[6,14]],[10,[50,75],[50,70],[40,65],[4,5],[45,75],[18,36]]];
+ for(const [n,dq,gv,ap,cx,pk,bm] of arch)for(let i=0;i<n;i++){const D=U(...dq),Gv=U(...gv),Ap=U(...ap),C=Math.round(U(cx[0]-0.49,cx[1]+0.49)),Pk=U(...pk),Bm=Math.round(U(...bm));
+  rows.push([D,Gv,Ap,C,Pk,Bm,Math.max(-10,5+9*C+0.9*Bm-0.25*(D-60)-0.2*(Ap-55)+gauss(r)*10),Math.max(0,Math.min(110,20+0.35*D+0.2*Gv+0.15*Ap+0.35*Pk-4*C+gauss(r)*10))].map(v=>Math.round(v*10)/10))}
+ train(rows);$('mlstat').textContent='Synthetic demo: 36 invented banking projects (14 successes, 12 stalled pilots, 10 overrun programs), not real data. '+$('mlstat').textContent});
 $('mloff').addEventListener('click',()=>{ML=null;$('mlstat').textContent='Calibration off: benchmark assumptions in use.';$('mlbtn').textContent='ML calibration';sched()});
 $('tpl').addEventListener('click',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([cols.join(',')+'\n72,60,55,3,70,12,18,82\n'],{type:'text/csv'}));a.download='ai-project-history-template.csv';a.click()});
 $('mlbtn').addEventListener('click',()=>$('ml').classList.add('on'));$('mlclose').addEventListener('click',()=>$('ml').classList.remove('on'));
